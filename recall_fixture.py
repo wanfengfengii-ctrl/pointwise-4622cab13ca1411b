@@ -95,6 +95,81 @@ def listened(lab):
     return [event["request_id"] for event in lab.events("A")]
 
 
+def spaced_recall(example, policy, *, designated=None, cancelled="B", kept="C"):
+    with RecallLab(example["seats"]) as lab:
+        application = prepare(lab, example)
+        if policy == "fixed":
+            application = {**application, "policy": "fixed", "separator_request_id": designated}
+        else:
+            application = {**application, "policy": "first_played"}
+        applied = lab.teacher("/spaced-recalls", application, expect=202)
+        assert applied["installed"] is True, applied
+        assert applied["policy"] == policy
+        assert applied["status"] == "pending"
+        assert applied["separator_request_id"] == (designated if policy == "fixed" else None)
+        assert applied["receipts"]["anchor"]["request_id"] == "H"
+        assert applied["receipts"]["separator"] is None
+        assert applied["receipts"]["recall"] is None
+        assert lab.cancel(cancelled)["status"] == "cancelled"
+        protected = lab.teacher("/cancel", {"request_id": kept}, expect=409)
+        assert protected["error"] == "separator_protected", protected
+        lab.stop_teacher()
+        lab.control("A", hold_play=False, hold_reply=True)
+        lab.step("A")
+        actual = listened(lab)
+        assert actual == ["H", kept, "RPT"], actual
+        lab.start_teacher()
+        assert listened(lab) == actual
+        view = lab.teacher("/spaced-recalls", query={"recall_id": "RPT"}, expect=202)
+        assert view["installed"] is True and view["status"] == "pending", view
+        blocked = lab.seal()
+        assert blocked["status"] == "pending" and "RPT" in blocked["unsettled"], blocked
+        for request_id in (kept, "RPT"):
+            lab.device("/release-report", {"request_id": request_id})
+        lab.teacher("/collect", {})
+        done = lab.teacher("/spaced-recalls", query={"recall_id": "RPT"})
+        assert done["status"] == "played", done
+        assert done["separator_request_id"] == kept, done
+        receipts = done["receipts"]
+        assert [receipts[key]["request_id"] for key in ("anchor", "separator", "recall")] == [
+            "H", kept, "RPT",
+        ], receipts
+        assert receipts["recall"]["text"] == receipts["anchor"]["text"]
+        assert receipts["recall"]["receipt_id"] == "A:3"
+        sealed = lab.seal()
+        assert sealed["status"] == "sealed", sealed
+        played_ids = [play["request_id"] for play in sealed["seats"]["A"]["played"]]
+        assert played_ids == ["H", kept, "RPT"], played_ids
+        (recap,) = sealed["spaced_recalls"]
+        assert recap["recall_id"] == "RPT" and recap["seat"] == "A"
+        assert recap["policy"] == policy and recap["separator_request_id"] == kept
+        assert [recap["receipts"][key]["request_id"] for key in ("anchor", "separator", "recall")] == [
+            "H", kept, "RPT",
+        ], recap
+        lab.restart()
+        assert lab.read() == sealed
+        assert lab.teacher("/spaced-recalls", application) == done
+        return {"events": actual, "played": played_ids, "covered": sealed["seats"]["A"]["covered"]}
+
+
+def cancelled_separator_refusal(example):
+    with RecallLab(example["seats"]) as lab:
+        application = prepare(lab, example)
+        assert lab.cancel("B")["status"] == "cancelled"
+        refusal = lab.teacher("/spaced-recalls", application, expect=409)
+        assert refusal["error"] == "recall_ineligible", refusal
+        lab.control("A", hold_play=False)
+        lab.step("A")
+        actual = listened(lab)
+        assert actual == ["H", "C"], actual
+        lab.teacher("/collect", {})
+        sealed = lab.seal()
+        assert sealed["status"] == "sealed", sealed
+        assert "spaced_recalls" not in sealed
+        assert sealed["seats"]["A"]["missing"] == ["M2"]
+        return actual
+
+
 def ordinary_repeat(example):
     with RecallLab(example["seats"]) as lab:
         prepare(lab, example)

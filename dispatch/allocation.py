@@ -11,9 +11,11 @@ def initialize_allocations(connection):
 
 def reserve_code(connection, edition_id, seat):
     row = connection.execute('''
-        SELECT COALESCE(MAX(code) + 1, 0) AS next_code
-        FROM exercises WHERE edition_id = ? AND seat = ?
-    ''', (edition_id, seat)).fetchone()
+        SELECT COALESCE(MAX(code) + 1, 0) AS next_code FROM (
+            SELECT code FROM exercises WHERE edition_id = ? AND seat = ?
+            UNION SELECT code FROM recalls WHERE edition_id = ? AND seat = ?
+        )
+    ''', (edition_id, seat, edition_id, seat)).fetchone()
     return row['next_code']
 
 

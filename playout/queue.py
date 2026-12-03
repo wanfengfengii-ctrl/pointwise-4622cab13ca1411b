@@ -34,5 +34,12 @@ def claim_next_play(connection, seat):
     return PendingPlay(**dict(row)) if row is not None else None
 
 
+def is_queued(connection, request_id):
+    row = connection.execute(
+        'SELECT 1 FROM play_queue WHERE request_id = ?', (request_id,)
+    ).fetchone()
+    return row is not None
+
+
 def close_pending_play(connection, request_id):
     connection.execute('DELETE FROM play_queue WHERE request_id = ?', (request_id,))

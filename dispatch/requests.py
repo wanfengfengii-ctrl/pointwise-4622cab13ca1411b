@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from core import DomainError, json_text, name, transaction
 from dispatch.allocation import list_seat_reservations, reserve_code
 from dispatch.device_client import DeviceUnavailable
+from dispatch.recall_store import get_recall, record_recall_report
 from dispatch.results import get_outcome, lookup_exercise, record_outcome, settle_reply
 from lesson.edition import find_practice, get_edition
 from wire import Use
@@ -68,6 +69,8 @@ def send_exercise(connection, client, body):
     seat = name(body.get('seat'), 'seat')
     phrase_id = name(body.get('phrase_id'), 'phrase_id')
     with transaction(connection):
+        if get_recall(connection, request_id) is not None:
+            raise DomainError(409, 'request_conflict', f'{request_id} is a spaced recall number')
         use = _open_request(connection, request_id, edition_id, seat, phrase_id)
         known = get_outcome(connection, request_id)
         if known is not None:
@@ -102,8 +105,14 @@ def collect_reports(connection, client):
             if not isinstance(original_id, str):
                 continue
             request = get_request(connection, original_id)
-            if request is not None and record_outcome(connection, request.use, report) is not None:
-                accepted.append(original_id)
+            if request is not None:
+                if record_outcome(connection, request.use, report) is not None:
+                    accepted.append(original_id)
+                continue
+            recall = get_recall(connection, original_id)
+            if recall is not None and not recall.refused:
+                if record_recall_report(connection, recall, report) is not None:
+                    accepted.append(original_id)
     if accepted:
         try:
             client.acknowledge(accepted)

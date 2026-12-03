@@ -6,6 +6,8 @@ from core import DomainError, JsonHandler, connect, name, query_name, read_seats
 from dispatch.allocation import initialize_allocations
 from dispatch.cancellation import cancel_exercise
 from dispatch.device_client import DeviceClient
+from dispatch.recall_store import initialize_recalls
+from dispatch.recalls import recall_query, submit_spaced_recall
 from dispatch.requests import collect_reports, initialize_requests, send_exercise
 from dispatch.results import initialize_outcomes, lookup_exercise
 from lesson.drafts import SeatDirectory
@@ -37,6 +39,8 @@ class TeacherRequestHandler(JsonHandler):
             return cancel_exercise(connection, self.server.device, request_id)
         if path == '/collect':
             return collect_reports(connection, self.server.device)
+        if path == '/spaced-recalls':
+            return submit_spaced_recall(connection, self.server.device, body)
         if path == '/seal':
             record_id = name(body.get('record_id'), 'record_id')
             edition_id = name(body.get('edition_id'), 'edition_id')
@@ -50,6 +54,8 @@ class TeacherRequestHandler(JsonHandler):
             return get_edition(connection, query_name(query, 'edition_id')).to_dict()
         if path == '/lookup':
             return lookup_exercise(connection, query_name(query, 'request_id'))
+        if path == '/spaced-recalls':
+            return recall_query(connection, query_name(query, 'recall_id'))
         if path == '/read':
             record_id = query_name(query, 'record_id')
             record = read_record(connection, record_id)
@@ -67,6 +73,7 @@ def create_teacher_server(db_path, directory, device_url, port=0):
         initialize_requests(connection)
         initialize_allocations(connection)
         initialize_outcomes(connection)
+        initialize_recalls(connection)
         initialize_reviews(connection)
     server = ThreadingHTTPServer(('127.0.0.1', port), TeacherRequestHandler)
     server.db_path = db_path

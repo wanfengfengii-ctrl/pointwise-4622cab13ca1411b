@@ -6,7 +6,7 @@ from core import DomainError, JsonHandler, connect, name, query_name, read_seats
 from playout.execution import TextVoice, initialize_voice
 from playout.ingress import (
     DeviceRequest, advance_queue, change_controls, ensure_seat, handle_device_request,
-    initialize_ingress, load_use,
+    handle_recall_install, initialize_ingress, load_use,
 )
 from playout.queue import initialize_queue
 from playout.receipts import (
@@ -38,6 +38,8 @@ class DeviceRequestHandler(JsonHandler):
 
     def _post(self, connection, path, body):
         if path == '/device':
+            if body.get('action') == 'install_recall':
+                return handle_recall_install(connection, body, self.server.seats)
             return handle_device_request(connection, DeviceRequest.parse(body), self.server.seats)
         if path in ('/control', '/step'):
             seat = name(body.get('seat'), 'seat')

@@ -1,9 +1,9 @@
 import json
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
-from core import json_text
+from core import DomainError, json_text
 
 
 class DeviceUnavailable(Exception):
@@ -27,6 +27,14 @@ class DeviceClient:
         try:
             with opener.open(request, timeout=self.timeout) as response:
                 result = json.load(response)
+        except HTTPError as exc:
+            try:
+                result = json.load(exc)
+            except (OSError, ValueError):
+                raise DeviceUnavailable('device error not readable') from exc
+            if not isinstance(result, dict) or 'error' not in result:
+                raise DeviceUnavailable('device error not understood') from exc
+            raise DomainError(exc.code, result['error'], result.get('message', '')) from exc
         except (OSError, URLError, ValueError) as exc:
             raise DeviceUnavailable('device outcome not available') from exc
         if not isinstance(result, dict):
@@ -44,6 +52,11 @@ class DeviceClient:
 
     def inspect(self, use):
         return self._action('inspect', use)
+
+    def install_recall(self, recall):
+        return self._request('/device', {
+            'action': 'install_recall', 'seat': recall['seat'], 'recall': recall,
+        })
 
     def reports(self):
         result = self._request('/reports').get('reports')

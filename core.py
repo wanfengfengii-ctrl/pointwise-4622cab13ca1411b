@@ -13,6 +13,12 @@ class DomainError(Exception):
         self.code = code
 
 
+class StatusReply:
+    def __init__(self, status, body):
+        self.status = status
+        self.body = body
+
+
 def json_text(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(',', ':'))
 
@@ -111,6 +117,9 @@ class JsonHandler(BaseHTTPRequestHandler):
             body = self._body() if method == 'POST' else {}
             response = self.route(method, location.path, query, body)
             code = 200
+            if isinstance(response, StatusReply):
+                code = response.status
+                response = response.body
         except DomainError as exc:
             code = exc.status
             response = {'error': exc.code, 'message': str(exc)}
